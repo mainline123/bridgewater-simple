@@ -1,0 +1,37 @@
+BRIDGEWATER PIZZA — NEW SIMPLE PILOT
+
+This is a separate, unpublished pilot. Existing Bridgewater repositories, Firebase data, ordering, kitchen, POS and website have NOT been modified.
+
+Files:
+order-simple.html — updated customer menu, pay at store/door, delivery within 45 minutes / pickup in 30 minutes after order is saved.
+kitchen-simple.html — incoming orders, Start Kitchen chime activation, Done, Recall Orders, Print/Reprint.
+server.py — standalone Python 3 order service and private SQLite storage. Prices calculated on the server; retries do not duplicate an order.
+menu.json — the uploaded December 15 menu, revised Specials 4/5 and burgers included.
+menu-source.md — original supplied menu for comparison.
+
+TEST ON A COMPUTER (Python 3 required):
+PowerShell:
+$env:BW_KITCHEN_PASSWORD = "choose-a-private-kitchen-password"
+python server.py
+
+Open http://localhost:8080/order-simple.html and http://localhost:8080/kitchen-simple.html in separate tabs. Sign into the kitchen with the chosen password, then tap Start Kitchen / Enable Chime once. Use fictional details. Server defaults to PREVIEW and marks tickets TEST. Keep the computer awake and server running.
+
+ANDROID TEST:
+Use http://COMPUTER-LAN-IP:8080/kitchen-simple.html on the same Wi-Fi. Allow the computer firewall connection on the private network if needed. This is a local-network test address, not a public ordering link.
+
+The kitchen list scrolls and has no five-order limit. Done moves an order to Recall Orders; Return to kitchen restores it. A connection message appears if the service is unreachable. Existing orders on initial loading are displayed without automatically reprinting old tickets. Orders received while sound is not started are visible; use Print/Reprint for these. The chime needs one tap each time the screen is opened and depends on device sound settings. Keep the kitchen page in foreground; background Android/browser suspension is not yet field tested.
+
+PRINTING — PENDING HARDWARE:
+Manual Print/Reprint opens the browser's print dialog. It is NOT silent automatic printing. Automatic printing needs an Android printer integration selected for the actual make/model/USB/Bluetooth/Wi-Fi connection. An integration hook is present: window.BridgewaterPrinter.printOrder(JSON.stringify(order)) must synchronously return true only if the printer adapter accepts the ticket. The hook is not installed by these files. Final printer implementation, queued delivery/acknowledgement, paper-out recovery and duplicate-print handling must be tested with hardware. Do not advertise automatic printing as complete yet.
+
+PUBLIC HOSTING — NOT DEPLOYED:
+HTML files alone on GitHub Pages cannot run this order service. A separate HTTPS server is required before public launch. This included Python service is a pilot implementation, not the final public deployment. Final launch also requires restaurant acceptance of timings, delivery area/fees, operating hours and abuse controls, backups, printer integration, and end-to-end device tests. There is no GPS, driver app or tracking link.
+
+SERVER SETTINGS:
+BW_PORT defaults to 8080.
+BW_KITCHEN_PASSWORD is required and never embedded in HTML.
+BW_ACCEPT_LIVE_ORDERS=yes changes the order label from preview; do not set it before launch readiness is confirmed.
+BW_HTTPS=yes enables Secure cookies behind an HTTPS reverse proxy.
+Keep menu.json, simple-orders.sqlite3, password and server source outside public static hosting. The server only serves the two HTML routes and authenticated kitchen API.
+
+Validation performed: syntax checks for both browser scripts; private kitchen access; eight incoming orders; server-side prices despite tampered client totals; duplicate-request handling; Done/Recall state; revised special and burger prices. Browser end-to-end rendering and audible/physical print tests could not run in this environment (browser executable unavailable).
