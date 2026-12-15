@@ -158,6 +158,29 @@ Powered by Halifax Virtual Media Masters & Events Ltd.
 </dialog>
 
 <script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getDatabase,ref,get,set,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+import {firebaseConfig,rootPath} from './spark-config.js';
+import {makeOrder,stable} from './spark-schema.mjs';
+let services;
+async function connected(){
+ if(!services){const app=initializeApp(firebaseConfig,'bridgewater-simple');services={auth:getAuth(app),db:getDatabase(app)};}
+ await services.auth.authStateReady();if(!services.auth.currentUser)await signInAnonymously(services.auth);return services;
+}
+async function sendOrder(raw){
+ const cloud=await connected();const mode=(await get(ref(cloud.db,rootPath+'/settings/mode'))).val();
+ if(!['test','live'].includes(mode))throw Error('Ordering is not open yet.');
+ const catalog=(await get(ref(cloud.db,rootPath+'/catalog'))).val();if(!catalog)throw Error('Menu setup is not connected yet.');
+ const order=makeOrder(raw,catalog,cloud.auth.currentUser.uid,serverTimestamp(),mode);
+ const orderRef=ref(cloud.db,rootPath+'/orders/'+order.id);
+ const existing=await get(orderRef);
+ const same=o=>stable({customer:o.customer,items:Object.values(o.items),subtotal:o.subtotal,tax:o.tax,total:o.total});
+ if(existing.exists()){const o=existing.val();if(same(o)!==same(order))throw Error('The saved order differs. Please call the restaurant.');return {number:o.number.slice(0,8).toUpperCase(),total:o.total,demo:o.demo};}
+ try{await set(orderRef,order);}
+ catch(error){const saved=await get(orderRef);if(!saved.exists()||same(saved.val())!==same(order))throw error;}
+ return {number:order.number.slice(0,8).toUpperCase(),total:order.total,demo:order.demo};
+}
 const sizes = [
 '9" Small',
 '12" Medium',
@@ -526,15 +549,14 @@ $("checkout").onsubmit=async e=>{
  if(!pendingRequest||pendingRequest.signature!==signature)pendingRequest={signature,id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)};
  const button=e.target.querySelector('button[type="submit"]');button.disabled=true;$("result").textContent="Sending order…";
  try{
-  const response=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,requestId:pendingRequest.id})});
-  const result=await response.json();if(!response.ok)throw new Error(result.error||"Order could not be sent.");
+  const result=await sendOrder({...payload,requestId:pendingRequest.id});
   $("confirmedOrderId").textContent=(result.demo?"TEST Order #":"Order #")+result.number;
   $("confirmedOrderType").textContent="Order type: "+customer.fulfillment;
   $("arrivalMessage").textContent=customer.fulfillment==='Delivery'?"Your order is being prepared and will be delivered within 45 minutes.":"Your order is being prepared and will be ready for pickup in 30 minutes.";
   $("result").textContent='';$("checkout").hidden=true;$("confirmation").style.display='block';
   $("confirmation").scrollIntoView({behavior:'smooth',block:'nearest'});
   cart.length=0;pendingRequest=null;e.target.reset();$("fulfillment").onchange();
- }catch(error){$("result").textContent="Order not confirmed. "+error.message+" Your cart is retained. Retry or call 902-543-5555.";}
+ }catch(error){$("result").textContent="Order not confirmed. "+(error.message||'Check your connection.')+" Your cart is retained. Retry or call 902-543-5555.";}
  finally{button.disabled=false;}
 };
 $("newOrderButton").onclick=()=>{
@@ -544,7 +566,12 @@ $("newOrderButton").onclick=()=>{
 };
 
 render();
-fetch('/api/info').then(r=>r.json()).then(info=>{if(!info.accepting){$("connectionNotice").textContent="PREVIEW — live ordering is not open. Use fictional details for test orders.";} }).catch(()=>{$("connectionNotice").textContent="Ordering connection unavailable. Call 902-543-5555.";document.querySelector('#checkout button[type=submit]').disabled=true;});
+const submitButton=document.querySelector('#checkout button[type="submit"]');submitButton.disabled=true;
+connected().then(async cloud=>{const mode=(await get(ref(cloud.db,rootPath+'/settings/mode'))).val();
+ if(mode==='test'){$("connectionNotice").textContent='TEST MODE — use fictional details only.';submitButton.disabled=false;}
+ else if(mode==='live'){$("connectionNotice").textContent='';submitButton.disabled=false;}
+ else{$("connectionNotice").textContent='Online ordering is not open yet. Call 902-543-5555.';}
+}).catch(error=>{$("connectionNotice").textContent='Online ordering is not connected yet. Call 902-543-5555.';console.error(error);});
 </script>
 </body>
 </html>
