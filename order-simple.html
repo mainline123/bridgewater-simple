@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridgewater Pizza | Simple Ordering</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#161616;color:white;font:16px Arial,sans-serif}
+header{padding:24px;display:flex;align-items:center;gap:20px;background:#080808;border-bottom:4px solid #d71920}
+header img{width:110px}
+h1,h2,h3,p{margin:0 0 12px}
+small{color:#bbb}
+nav{position:sticky;top:0;background:#222;display:flex;gap:8px;overflow:auto;padding:12px;z-index:2}
+button,select,input,textarea{font:inherit;border-radius:8px;padding:11px;border:1px solid #aaa}
+button{cursor:pointer;background:#c71920;color:white;border:0;font-weight:bold}
+button:hover{background:#a41016}
+button.secondary{background:#444}
+nav button{white-space:nowrap}
+main{max-width:1400px;margin:auto;padding:20px;display:grid;grid-template-columns:1fr 350px;gap:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
+.item,aside,dialog{background:#f5f5f5;color:#171717;border-radius:12px;padding:16px}
+.item{display:flex;flex-direction:column;gap:8px}
+.item p{font-size:14px;color:#555;flex:1}
+.price{color:#b91520;font-weight:bold;font-size:22px}
+aside{align-self:start;position:sticky;top:80px}
+label{display:block;margin:10px 0}
+[hidden]{display:none!important}
+input:not([type=checkbox]),select,textarea{width:100%;background:white;color:#111}
+dialog{width:min(560px,95vw);max-height:90vh;overflow:auto;border:0}
+dialog::backdrop{background:#000b}
+.line{border-bottom:1px solid #ccc;padding:10px 0}
+.notice{background:#333;padding:12px;margin:12px;border-radius:8px;text-align:center}
+footer{padding:24px;text-align:center;color:#bbb}
+#result{margin-top:15px;color:#16783c;font-weight:bold}
+#confirmation{display:none;background:#fff;color:#171717;border:2px solid #21884a;border-radius:12px;padding:20px;margin-top:16px}
+#confirmation h2{color:#176c38}
+#confirmation .order-id{font-weight:bold;margin:12px 0}
+#confirmation button{width:100%;margin-top:12px}
+#totals{padding:15px 0;border-bottom:1px solid #ccc}
+@media(max-width:800px){
+main{grid-template-columns:1fr}
+aside{position:static}
+header img{width:80px}
+}
+</style>
+</head>
+<body>
+
+<header>
+<img src="https://mainline123.github.io/bridgewater-pizza/logo.jpg" alt="Bridgewater Pizza">
+<div>
+<h1>Bridgewater Pizza</h1>
+<p>Fresh favourites. Order your way.</p>
+<small>487 Upper Branch Rd, Bridgewater, NS</small>
+<br>
+<small>902-543-5555</small>
+</div>
+</header>
+
+<div class="notice">
+Call 902-543-5555 to order by phone.<br>Pickup: ready in 30 minutes · Delivery: within 45 minutes.<br>Pay at pickup or at your door.
+</div>
+
+<nav id="nav"></nav>
+
+<main>
+<section>
+<h2 id="category"></h2><p id="connectionNotice" role="status"></p>
+<div class="grid" id="menu"></div>
+</section>
+
+<aside>
+<h2>Your order</h2>
+<div id="cart"></div>
+<div id="totals"></div>
+
+<form id="checkout">
+<label>Name
+<input name="name" required maxlength="100">
+</label>
+
+<label>Phone
+<input name="phone" type="tel" required maxlength="40">
+</label>
+
+<label>Order type
+<select name="fulfillment" id="fulfillment">
+<option>Pickup</option>
+<option>Delivery</option>
+</select>
+</label>
+
+<label id="address" hidden>Street address
+<input name="address" maxlength="250" autocomplete="address-line1">
+</label>
+<label id="address2" hidden>Apartment, Unit or Suite (optional)
+<input name="address2" maxlength="80" autocomplete="address-line2" disabled>
+</label>
+
+<label>Payment
+<select name="payment">
+<option value="arrival">Pay at store</option>
+</select>
+</label>
+
+<label>Instructions
+<textarea name="notes" maxlength="500"></textarea>
+</label>
+
+<button type="submit" style="width:100%">
+Place order
+</button>
+
+<p id="result" role="status"></p>
+</form>
+<div id="confirmation" role="status" aria-live="polite">
+<h2>Order received</h2>
+<p>Thank you for ordering from Bridgewater Pizza.</p>
+<p id="arrivalMessage"></p>
+<p class="order-id" id="confirmedOrderId"></p>
+<p id="confirmedOrderType"></p>
+<p><strong>Payment:</strong> Due at pickup or delivery.</p>
+
+
+<button type="button" id="newOrderButton">Start another order</button>
+</div>
+</aside>
+</main>
+
+<footer>
+All prices subject to 14% HST.
+<br><br>
+Powered by Halifax Virtual Media Masters & Events Ltd.
+</footer>
+
+<dialog id="custom">
+<form id="customForm">
+<h2 id="itemName"></h2>
+<p id="itemDesc"></p>
+
+<label>Size
+<select id="size"></select>
+</label>
+
+<div id="options"></div>
+
+<label>Special instructions
+<textarea id="itemNotes" maxlength="300"></textarea>
+</label>
+
+<label>Quantity
+<input id="qty" step="1" type="number" min="1" max="20" value="1" required>
+</label>
+
+<p id="itemPrice" class="price"></p>
+
+<button type="submit">Add to order</button>
+<button type="button" class="secondary" onclick="document.getElementById('custom').close()">Cancel</button>
+</form>
+</dialog>
+
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getDatabase,ref,get,set,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+import {firebaseConfig,rootPath} from './spark-config.js';
+import {makeOrder,stable} from './spark-schema.mjs';
+let services;
+async function connected(){
+ if(!services){const app=initializeApp(firebaseConfig,'bridgewater-simple');services={auth:getAuth(app),db:getDatabase(app)};}
+ await services.auth.authStateReady();if(!services.auth.currentUser)await signInAnonymously(services.auth);return services;
+}
+async function sendOrder(raw){
+ const cloud=await connected();const mode=(await get(ref(cloud.db,rootPath+'/settings/mode'))).val();
+ if(!['test','live'].includes(mode))throw Error('Ordering is not open yet.');
+ const catalog=(await get(ref(cloud.db,rootPath+'/catalog'))).val();if(!catalog)throw Error('Menu setup is not connected yet.');
+ const order=makeOrder(raw,catalog,cloud.auth.currentUser.uid,serverTimestamp(),mode);
+ const orderRef=ref(cloud.db,rootPath+'/orders/'+order.id);
+ const existing=await get(orderRef);
+ const same=o=>stable({customer:o.customer,items:Object.values(o.items),subtotal:o.subtotal,tax:o.tax,total:o.total});
+ if(existing.exists()){const o=existing.val();if(same(o)!==same(order))throw Error('The saved order differs. Please call the restaurant.');return {number:o.number.slice(0,8).toUpperCase(),total:o.total,demo:o.demo};}
+ try{await set(orderRef,order);}
+ catch(error){const saved=await get(orderRef);if(!saved.exists()||same(saved.val())!==same(order))throw error;}
+ return {number:order.number.slice(0,8).toUpperCase(),total:order.total,demo:order.demo};
+}
+const sizes = [
+'9" Small',
+'12" Medium',
+'16" Large',
+'18" XLarge'
+];
+
+const MENU = [];
+
+function add(cat,name,prices,desc=""){
+MENU.push({
+id:String(MENU.length+1),
+cat,name,prices,desc
+});
+}
+
+function pizzaPrices(values){
+return Object.fromEntries(
+sizes.map((s,i)=>[s,values[i]])
+);
+}
+
+const classic=pizzaPrices([1499,1999,2699,3299]), gourmet=pizzaPrices([1599,2099,2899,3499]);
+const classicItems=[
+["Works Pizza","Pizza sauce, mozza cheese, pepperoni, salami, mushrooms, red onions, green peppers, bacon."],
+["Meat Lovers","Pizza sauce, mozza cheese, pepperoni, salami, bacon, ground beef, Italian sausage."],
+["Canadian Classic","Sweet sauce, mozza cheese, double pepperoni, mushrooms, bacon."],
+["Cheese Lovers Pizza","Pizza sauce, mozza, cheddar, feta, parmesan."],
+["Veggie Pizza","Pizza sauce, mozza cheese, oregano, red onions, mushrooms, green peppers, tomatoes, black olives."],
+["Hawaiian Pizza","Pizza sauce, mozza cheese, double ham, double pineapple."],
+["Greek Pizza","Pizza sauce, mozza cheese, crumbled feta, oregano, tomatoes, onions, black olives."],
+["Mediterranean Pizza","Pizza sauce, mozza cheese, feta cheese, red onions, green peppers, tomatoes, black olives."]];
+classicItems.forEach(([n,d])=>add("Classic Pizza",n,classic,d));
+const gourmetItems=[
+["Chicken Caesar Pizza","Garlic spread, chicken breast strips, mozza, cheddar and parmesan cheese, onions, tomatoes, topped with Caesar dressing and bacon."],
+["Specialty Pizza","Pizza sauce, Brothers pepperoni, mozza cheese, red onions, hot peppers, green peppers, tomatoes, bacon, ground beef."],
+["Chicken Garlic Fingers","Garlic spread, mozza cheese, spicy chicken, mushrooms."],
+["Bubba Donair Pizza","Garlic spread, mozza cheese, beef donair meat, onions, tomatoes and donair sauce on the side."],
+["BBQ Chicken","Bull's Eye BBQ sauce, mozza cheese, spicy chicken, mushrooms, red onions, green peppers."],
+["Donair Pizza","Beef donair meat, mozza cheese, red onions, tomatoes and donair sauce on the side."]];
+gourmetItems.forEach(([n,d])=>add("Gourmet Pizza",n,gourmet,d));
+add("Build Your Own","Cheese Pizza",pizzaPrices([1299,1599,1999,2599]),"Choose regular and premium toppings.");
+add("Garlic Fingers","Regular Garlic Fingers",pizzaPrices([1199,1399,1999,2399]));
+add("Garlic Fingers","4 Cheese Garlic Fingers",pizzaPrices([1399,1799,2399,3099]));
+[
+[1,"Any 2 Medium Classic Pizzas",3499],
+[2,"Any 2 Large Classic Pizzas",4499],
+[3,"3 Small Donairs and 2L Pop",3099],
+[4,"Large Pizza up to 4 Toppings, Medium Garlic Fingers and 2L Pop",3799],
+[5,"Two Small Poutines and Two 591 ml Pops",1999],
+[6,"Large Pepperoni Pizza",1799],
+[7,"Large Three Topping Pizza",2299],
+[8,"2 Small Pizzas",2399],
+[9,"2 Medium Classic Pizzas, Medium Garlic Fingers and 2L Pop",4899],
+[10,"Large Pepperoni Pizza and Medium Garlic Fingers",2999],
+[11,"Large Three Topping Pizza and Medium Garlic Fingers",3499],
+[12,"Any Large Classic Pizza and Large Garlic Fingers",4099]
+].forEach(([n,d,p])=>add("Specials","Special #"+n,{Deal:p},d));
+add("Donairs","Donair",{Small:999,Medium:1299,Large:1699,Mega:1899});
+add("Donairs","Small Donair Plate",{Regular:1499});
+add("Donairs","Large Donair Plate",{Regular:1899});
+add("Donairs","Donair Egg Rolls (2)",{Regular:599});
+add("Donairs","Donair Dippers (6)",{Regular:799},"Includes sauce");
+add("Poutine","Regular Poutine",{Small:899,Large:1199});
+["Donair","Chicken","Hamburger","Bacon"].forEach(n=>add("Poutine",n+" Loaded Poutine",{Small:1199,Large:1499}));
+add("Panzerotti","Donair Panzerotti",{Regular:1899},"Oven baked or deep fried");
+add("Panzerotti","Pizza Panzerotti",{Regular:1899},"Oven baked or deep fried");
+add("Wings","Chicken Wings",{"10 Pieces":1599,"20 Pieces":2799},"Mild, Medium, Hot, BBQ or Honey Garlic");
+add("Nachos",'12" Medium Nachos',{Medium:1799},"Tomatoes, green peppers, black olives, green onions and hot peppers. Salsa and sour cream on the side.");
+[["Onion Rings",899],["Garlic Bread with Cheese",799],["Mozza Sticks & Chips (8 pcs)",1299],["French Fries",699],["Deep Fried Pickles (6 pcs)",899],["Garlic Bites",799],["Jalapeño Poppers",899]].forEach(([n,p])=>add("Appetizers",n,{Regular:p}));
+const subDescriptions=[
+["Pizza Sub","Pizza sauce, salami, pepperoni, mushrooms, mozza cheese, onions, green peppers, bacon."],
+["Spicy Chicken Sub","Mayo, BBQ sauce, spicy chicken, mushrooms, green peppers, mozza cheese, onions, tomatoes and lettuce."],
+["Cold Cuts Sub","Mayo, ham, salami, pepperoni, mozza cheese, onions, tomatoes, lettuce and pickles."],
+["Donair Sub","Donair meat, onions, tomatoes, mozza cheese and donair sauce on the side."],
+["Bubba Donair Sub","Garlic spread, donair meat, onions, tomatoes, mozza cheese and donair sauce on the side."],
+["Veggie Sub","Mayo, mushrooms, green peppers, onions, tomatoes, black olives, mozza cheese and lettuce."]];
+subDescriptions.forEach(([n,d])=>add("Subs",n,{Small:1099,Large:1399},d));
+add("Salads","Caesar",{Small:899,Large:1199});
+add("Salads","Chicken Caesar",{Small:1199,Large:1399});
+[["Chocolate Milk",299],["Can of Pop",199],["Bottle of Pop (591 ml)",299],["2 Litre Pop",499],["Energy Drink",399],["Bottled Water",250]].forEach(([n,p])=>add("Drinks",n,{Regular:p}));
+[["1 Piece Fish & Chips",1199],["2 Pieces Fish & Chips",1699],["3 Pieces Fish & Chips",1999],["Family Pack 8 Pieces Fish & Chips",4999]].forEach(([n,p])=>add("Fish & Chips",n,{Regular:p},"Haddock loins with tartar sauce."));
+[["2 Pieces Chicken & Chips",1399],["3 Pieces Chicken & Chips",1599],["5 Pieces Chicken & Chips",2699],["Family Pack 10 Pieces Chicken & Chips",4999]].forEach(([n,p])=>add("Chicken & Chips",n,{Regular:p}));
+add("Chicken Fingers","3 Pieces Chicken Fingers",{Regular:1299});
+add("Chicken Fingers","5 Pieces Chicken Fingers",{Regular:1699});
+
+
+add("Burgers","Hamburger",{Burger:895,Platter:1195});
+add("Burgers","Cheeseburger",{Burger:995,Platter:1295});
+const $=id=>document.getElementById(id);
+const money=n=>"$"+(n/100).toFixed(2);
+const cart=[];
+let current;
+
+const regular=[
+"Pepperoni","Salami","Bacon","Ground beef","Ham",
+"Mushrooms","Green peppers","Hot banana peppers",
+"Jalapenos","Red onions","Pineapple","Green olives",
+"Black olives"
+];
+
+const premium=[
+"Brothers pepperoni","Donair meat",
+"Chicken breast strips","Italian sausage"
+];
+
+function category(c){
+$("category").textContent=c;
+$("menu").replaceChildren();
+
+MENU.filter(x=>x.cat===c).forEach(x=>{
+const el=document.createElement("article");
+el.className="item";
+
+const h=document.createElement("h3");
+h.textContent=x.name;
+
+const d=document.createElement("p");
+d.textContent=x.desc;
+
+const b=document.createElement("button");
+b.textContent="Choose • "+money(
+Math.min(...Object.values(x.prices))
+);
+
+b.onclick=()=>choose(x);
+
+el.append(h,d,b);
+$("menu").append(el);
+});
+}
+
+const cats=[...new Set(MENU.map(x=>x.cat))];
+
+cats.forEach(c=>{
+const b=document.createElement("button");
+b.textContent=c;
+b.onclick=()=>category(c);
+$("nav").append(b);
+});
+
+category(cats[0]);
+
+function choose(x){
+current=x;
+$("itemName").textContent=x.name;
+$("itemDesc").textContent=x.desc;
+
+$("size").replaceChildren(
+...Object.keys(x.prices).map(s=>new Option(s,s))
+);
+
+$("qty").value=1;
+$("itemNotes").value="";
+options();
+$("custom").showModal();
+}
+
+function check(n,v){
+return `<label>
+<input type="checkbox" data-extra="${v}" value="${n}">
+${n} (+${money(v)})
+</label>`;
+}
+
+function options(){
+
+const s=$("size").value;
+const i=Object.keys(current.prices).indexOf(s);
+const c=current.cat;
+let h="";
+
+if(c==="Build Your Own"){
+
+h+="<h3>Regular toppings</h3>";
+
+h+=`<p>First five: ${money([50,100,150,175][i])} each.
+Additional toppings: ${money([199,275,350,450][i])} each.</p>`;
+
+h+=regular.map(n=>`
+<label>
+<input type="checkbox" data-regular value="${n}">
+${n}
+</label>`).join("");
+
+h+="<h3>Premium toppings</h3>";
+
+h+=premium.map(n=>
+check(n,[199,299,399,499][i])
+).join("");
+
+h+=check("Extra cheese",[199,299,399,499][i]);
+}
+
+if(["Classic Pizza","Gourmet Pizza","Build Your Own"].includes(c)){
+h+=check("Stuffed crust",[399,499,599,699][i]);
+
+if(i===1){
+h+=check("Gluten-free crust",550);
+}
+}
+
+if(current.name==="Donair"){
+h+=check("Extra meat & cheese",[225,299,399,499][i]);
+}
+
+if(c==="Poutine"){
+h+=check("Extra cheese",i===0?100:150);
+}
+
+if(c==="Panzerotti"){
+h+=`<label>Cooking method
+<select data-choice>
+<option>Oven baked</option>
+<option>Deep fried</option>
+</select></label>`;
+
+h+=check("Extra meat",399);
+h+=check("Extra cheese",399);
+}
+
+if(c==="Nachos"){
+h+=check("Add chicken",450);
+}
+
+if(c==="Wings"){
+h+=`<label>Flavour
+<select data-choice>
+<option>Mild</option>
+<option>Medium</option>
+<option>Hot</option>
+<option>BBQ</option>
+<option>Honey Garlic</option>
+</select></label>`;
+}
+
+if(c==="Specials"){
+h+="<p>Enter pizza choices, toppings and drink flavours for this special in the required instructions below.</p>";
+}
+
+$("itemNotes").required=c==="Specials";
+$("options").innerHTML=h;
+updatePrice();
+}
+
+function selection(){
+
+const s=$("size").value;
+const i=Object.keys(current.prices).indexOf(s);
+
+let extra=0;
+let choices=[];
+
+document.querySelectorAll("#options input:checked")
+.forEach(e=>{
+choices.push(e.value);
+if(e.dataset.extra){
+extra+=Number(e.dataset.extra);
+}
+});
+
+const n=document.querySelectorAll(
+"#options [data-regular]:checked"
+).length;
+
+extra+=Math.min(n,5)*([50,100,150,175][i]||0);
+
+extra+=Math.max(0,n-5)*([199,275,350,450][i]||0);
+
+document.querySelectorAll("#options [data-choice]")
+.forEach(e=>choices.push(e.value));
+
+return {
+id:current.id,
+name:current.name,
+size:s,
+choices,
+notes:$("itemNotes").value,
+qty:Number($("qty").value),
+unit:current.prices[s]+extra
+};
+}
+
+function updatePrice(){
+const x=selection();
+$("itemPrice").textContent=money(x.unit*x.qty);
+}
+
+$("size").onchange=options;
+$("customForm").oninput=updatePrice;
+
+$("customForm").onsubmit=e=>{
+e.preventDefault();
+const item=selection(); if(!Number.isInteger(item.qty)||item.qty<1||item.qty>20)return; cart.push(item);
+$("custom").close();
+render();
+};
+
+function render(){
+
+$("cart").replaceChildren();
+
+if(!cart.length){
+$("cart").textContent="Your cart is empty.";
+}
+
+cart.forEach((x,i)=>{
+
+const d=document.createElement("div");
+d.className="line";
+
+const t=document.createElement("p");
+t.textContent=`${x.qty} × ${x.name} • ${x.size} — ${money(x.qty*x.unit)}`;
+
+const s=document.createElement("p");
+s.textContent=x.choices.join(", ")+" "+x.notes;
+
+const b=document.createElement("button");
+b.textContent="Remove";
+
+b.onclick=()=>{
+cart.splice(i,1);
+render();
+};
+
+d.append(t,s,b);
+$("cart").append(d);
+});
+
+const sub=cart.reduce((a,x)=>a+x.qty*x.unit,0);
+const tax=Math.round(sub*0.14);
+
+$("totals").innerHTML=`
+<p>Subtotal: ${money(sub)}</p>
+<p>HST (14%): ${money(tax)}</p>
+<h3>Total: ${money(sub+tax)}</h3>
+`;
+
+if($("fulfillment").value==="Delivery"){
+const p=document.createElement("p");
+p.textContent="Delivery within 45 minutes";
+$("totals").append(p);
+}
+}
+
+$("fulfillment").onchange=()=>{
+const d=$("fulfillment").value==="Delivery";
+
+$("address").hidden=!d;
+$("address2").hidden=!d;
+$("address2").querySelector("input").disabled=!d;
+if(!d) $("address2").querySelector("input").value="";
+document.querySelector("[name=payment] option").textContent=d?"Pay at door":"Pay at store";
+
+if(!d) $("address").querySelector("input").value="";
+
+$("address").querySelector("input").required=d;
+
+render();
+};
+
+let pendingRequest=null;
+$("checkout").onsubmit=async e=>{
+ e.preventDefault();
+ if(!cart.length){$("result").textContent="Please add an item first.";return;}
+ const customer=Object.fromEntries(new FormData(e.target));
+  const unit=(customer.address2||"").trim();
+  delete customer.address2;
+  if(customer.fulfillment==="Delivery"){
+   const street=customer.address.trim();
+   if(!street){$("result").textContent="Please enter your street address.";return;}
+   customer.address=[street,unit].filter(Boolean).join(", ");
+   if(customer.address.length>250){$("result").textContent="Please shorten your combined delivery address to 250 characters.";return;}
+  }else{customer.address="";}
+ const payload={customer,items:cart};
+ const signature=JSON.stringify(payload);
+ if(!pendingRequest||pendingRequest.signature!==signature)pendingRequest={signature,id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)};
+ const button=e.target.querySelector('button[type="submit"]');button.disabled=true;$("result").textContent="Sending order…";
+ try{
+  const result=await sendOrder({...payload,requestId:pendingRequest.id});
+  $("confirmedOrderId").textContent=(result.demo?"TEST Order #":"Order #")+result.number;
+  $("confirmedOrderType").textContent="Order type: "+customer.fulfillment;
+  $("arrivalMessage").textContent=customer.fulfillment==='Delivery'?"Your order is being prepared and will be delivered within 45 minutes.":"Your order is being prepared and will be ready for pickup in 30 minutes.";
+  $("result").textContent='';$("checkout").hidden=true;$("confirmation").style.display='block';
+  $("confirmation").scrollIntoView({behavior:'smooth',block:'nearest'});
+  cart.length=0;pendingRequest=null;e.target.reset();$("fulfillment").onchange();
+ }catch(error){$("result").textContent="Order not confirmed. "+(error.message||'Check your connection.')+" Your cart is retained. Retry or call 902-543-5555.";}
+ finally{button.disabled=false;}
+};
+$("newOrderButton").onclick=()=>{
+ $("confirmation").style.display="none";
+ $("checkout").hidden=false;
+ $("result").textContent="";
+};
+
+render();
+const submitButton=document.querySelector('#checkout button[type="submit"]');submitButton.disabled=true;
+connected().then(async cloud=>{const mode=(await get(ref(cloud.db,rootPath+'/settings/mode'))).val();
+ if(mode==='test'){$("connectionNotice").textContent='TEST MODE — use fictional details only.';submitButton.disabled=false;}
+ else if(mode==='live'){$("connectionNotice").textContent='';submitButton.disabled=false;}
+ else{$("connectionNotice").textContent='Online ordering is not open yet. Call 902-543-5555.';}
+}).catch(error=>{$("connectionNotice").textContent='Online ordering is not connected yet. Call 902-543-5555.';console.error(error);});
+</script>
+</body>
+</html>
